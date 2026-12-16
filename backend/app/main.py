@@ -3,6 +3,7 @@ import socket
 import ssl
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
@@ -12,6 +13,16 @@ from app.db.session import engine
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="AI Resume Analyzer API")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+    allow_credentials=False,
+)
 app.include_router(resume_router)
 
 
