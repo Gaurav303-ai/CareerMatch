@@ -9,7 +9,7 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from app.api.job_description import router as job_description_router
 from app.api.resume import router as resume_router
 from app.db.session import engine
-
+from app.api.analysis import router as analysis_router
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="AI Resume Analyzer API")
@@ -25,6 +25,7 @@ app.add_middleware(
 )
 app.include_router(resume_router)
 app.include_router(job_description_router)
+app.include_router(analysis_router)
 
 def _database_error_category(exc: SQLAlchemyError) -> str:
     original = exc.orig if isinstance(exc, DBAPIError) else exc

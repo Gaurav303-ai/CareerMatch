@@ -1,4 +1,14 @@
+from uuid import UUID
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from app.ai.resume_processor import process_resume
+from app.ai.text_cleaner import clean_resume
+from app.ai.text_chunker import chunk_documents
+# from app.ai.resume_storage import save_resume_chunks
+from app.ai.resume_storage import (
+    get_existing_chunk_count,
+    save_resume_chunks,
+)
+
 
 from app.schemas.resume import ResumeUploadResponse
 from app.services.resume_upload import ResumeUploadError, persist_uploaded_resume
@@ -64,3 +74,61 @@ def upload_resume(file: UploadFile = File(...)) -> ResumeUploadResponse:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     return ResumeUploadResponse.model_validate(resume)
+@router.post("/{resume_id}/process")
+def process_uploaded_resume(resume_id: UUID) -> dict:
+    try:
+        # 1. Check whether this resume is already processed
+        existing_count = get_existing_chunk_count(resume_id)
+
+        if existing_count > 0:
+            return {
+                "resume_id": str(resume_id),
+                "chunks_saved": existing_count,
+                "message": "Resume was already processed. Existing chunks reused.",
+            }
+
+        # 2. Extract PDF text
+        documents = process_resume(resume_id)
+
+        # 3. Clean extracted text
+        for document in documents:
+            document.page_content = clean_resume(document.page_content)
+
+        documents = [
+            document for document in documents
+            if document.page_content
+        ]
+
+        if not documents:
+            raise ValueError("No readable text found in the resume.")
+
+        # 4. Create chunks
+        chunks = chunk_documents(documents)
+
+        # 5. Generate embeddings and save chunks
+        chunks_saved = save_resume_chunks(
+            resume_id=resume_id,
+            documents=documents,
+            chunks=chunks,
+        )
+
+        return {
+            "resume_id": str(resume_id),
+            "chunks_saved": chunks_saved,
+            "message": "Resume processed successfully.",
+        }
+
+    except ValueError as exc:
+        message = str(exc)
+
+        if "not found" in message.lower():
+            status_code_value = status.HTTP_404_NOT_FOUND
+        elif "already exist" in message.lower():
+            status_code_value = status.HTTP_409_CONFLICT
+        else:
+            status_code_value = status.HTTP_400_BAD_REQUEST
+
+        raise HTTPException(
+            status_code=status_code_value,
+            detail=message,
+        ) from exc

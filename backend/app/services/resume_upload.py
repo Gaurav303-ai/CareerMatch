@@ -1,3 +1,5 @@
+
+import hashlib
 import logging
 import shutil
 from datetime import datetime, timezone
@@ -8,7 +10,8 @@ from typing import Any, BinaryIO
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from supabase import Client, create_client
 
 from app.core.config import Settings, get_settings
@@ -63,7 +66,7 @@ def _safe_storage_error_message(exc: Exception, settings: Settings) -> str:
     for secret in secret_values:
         if secret:
             message = message.replace(secret, "[REDACTED]")
-            message = message.replace(quote(secret, safe=""), "[REDACTED]")
+            message = message.replace(quote(secret, safe=""), "[REDACTED_URL]")
 
     message = sub(r"(?i)https?://\S+", "[REDACTED_URL]", message)
     message = sub(r"(?i)\bbearer\s+\S+", "Bearer [REDACTED]", message)
@@ -184,12 +187,44 @@ def _upload_storage_object(bucket: Any, storage_path: str, file: BinaryIO) -> No
             )
 
 
+def _calculate_file_hash(file: BinaryIO) -> str:
+    digest = hashlib.sha256()
+    file.seek(0)
+
+    while chunk := file.read(COPY_BUFFER_SIZE):
+        digest.update(chunk)
+
+    file.seek(0)
+    return digest.hexdigest()
+
+
+def _find_existing_resume(user_id: UUID, content_hash: str) -> Resume | None:
+    with SessionLocal() as session:
+        statement = select(Resume).where(
+            Resume.user_id == user_id,
+            Resume.content_hash == content_hash,
+        )
+        return session.scalar(statement)
+
+
 def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
     settings = get_settings()
     user_id = _configured_user_id(settings)
 
     if engine is None:
         raise ResumeUploadError("Database is not configured.", 503)
+
+    content_hash = _calculate_file_hash(file)
+
+    try:
+        existing_resume = _find_existing_resume(user_id, content_hash)
+    except SQLAlchemyError as exc:
+        logger.error("Resume duplicate lookup failed (%s)", type(exc).__name__)
+        raise ResumeUploadError("Resume persistence is unavailable.", 503) from exc
+
+    if existing_resume is not None:
+        logger.info("Existing resume reused: %s", existing_resume.id)
+        return existing_resume
 
     try:
         session = SessionLocal(expire_on_commit=False)
@@ -211,7 +246,7 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
             )
 
         session.rollback()
-        client, bucket = _create_private_bucket(settings)
+        _, bucket = _create_private_bucket(settings)
         storage_path = f"{user_id}/{uuid4()}.pdf"
 
         try:
@@ -227,6 +262,7 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
             user_id=user_id,
             filename=filename,
             file_path=storage_path,
+            content_hash=content_hash,
             created_at=now,
             updated_at=now,
         )
@@ -234,14 +270,35 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
         try:
             session.add(resume)
             session.commit()
-        except SQLAlchemyError as exc:
+
+        except IntegrityError as exc:
+            session.rollback()
+            _remove_storage_object(bucket, storage_path)
+
             try:
-                session.rollback()
-            except SQLAlchemyError as rollback_exc:
+                existing_resume = _find_existing_resume(user_id, content_hash)
+            except SQLAlchemyError as lookup_exc:
                 logger.error(
-                    "Resume transaction rollback failed (%s)",
-                    type(rollback_exc).__name__,
+                    "Resume lookup after duplicate conflict failed (%s)",
+                    type(lookup_exc).__name__,
                 )
+                raise ResumeUploadError(
+                    "Resume persistence is unavailable.",
+                    503,
+                ) from lookup_exc
+
+            if existing_resume is not None:
+                logger.info("Existing resume reused after upload conflict: %s", existing_resume.id)
+                return existing_resume
+
+            logger.error("Resume uniqueness conflict without existing record")
+            raise ResumeUploadError(
+                "Resume could not be saved due to a database conflict.",
+                409,
+            ) from exc
+
+        except SQLAlchemyError as exc:
+            session.rollback()
             _remove_storage_object(bucket, storage_path)
             logger.error("Resume database persistence failed (%s)", type(exc).__name__)
             raise ResumeUploadError(

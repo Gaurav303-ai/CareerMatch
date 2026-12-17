@@ -8,8 +8,15 @@ from app.ai.embedding_service import generate_embeddings
 from app.db.session import SessionLocal
 from app.models.resume import Resume
 from app.models.resume_chunk import ResumeChunk, EMBEDDING_DIMENSIONS
+from sqlalchemy import select, func
+def get_existing_chunk_count(resume_id: UUID) -> int:
+    with SessionLocal() as session:
+        count = session.scalar(
+            select(func.count(ResumeChunk.id))
+            .where(ResumeChunk.resume_id == resume_id)
+        )
 
-
+    return count or 0
 def save_resume_chunks(
     resume_id: UUID,
     documents: list[Document],
