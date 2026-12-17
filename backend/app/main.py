@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
-
+from app.api.job_description import router as job_description_router
 from app.api.resume import router as resume_router
 from app.db.session import engine
 
@@ -24,7 +24,7 @@ app.add_middleware(
     allow_credentials=False,
 )
 app.include_router(resume_router)
-
+app.include_router(job_description_router)
 
 def _database_error_category(exc: SQLAlchemyError) -> str:
     original = exc.orig if isinstance(exc, DBAPIError) else exc
