@@ -73,15 +73,6 @@ function Sidebar({ mobile = false, onNavigate }) {
           </NavLink>
         ))}
       </nav>
-      <div className="mx-3 mb-4 rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-violet-50 p-4">
-        <div className="mb-2 flex items-center gap-2 text-indigo-700">
-          <Sparkles size={15} />
-          <span className="text-xs font-semibold">Demo workspace</span>
-        </div>
-        <p className="text-xs leading-relaxed text-slate-500">
-          Resume PDFs are stored in your workspace. Analysis and history are sample data.
-        </p>
-      </div>
       <div className="flex items-center gap-3 border-t border-slate-100 px-5 py-4">
         <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
           AM
@@ -143,14 +134,6 @@ export default function AppShell() {
               <div>
                 <p className="text-xs font-medium text-indigo-600">Welcome back, Alex</p>
                 <p className="font-display text-sm font-bold text-slate-900">{pageTitle}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="hidden rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-[11px] font-semibold text-indigo-700 sm:inline-flex">
-                Demo mode
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700 lg:hidden">
-                AM
               </div>
             </div>
           </div>
