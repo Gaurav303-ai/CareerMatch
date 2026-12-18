@@ -33,13 +33,25 @@ class ResumeUploadError(Exception):
 
 
 def _configured_user_id(settings: Settings) -> UUID:
-    if settings.app_env.casefold() != "development":
+    # if settings.app_env.casefold() != "development":
+    #     raise ResumeUploadError(
+    #         "The temporary default upload user is available only in development.",
+    #         503,
+    #     )
+    if (
+        settings.app_env.casefold() != "development"
+        and not (
+            settings.app_env.casefold() == "production"
+            and settings.allow_demo_user_in_production
+        )
+    ):
         raise ResumeUploadError(
             "The temporary default upload user is available only in development.",
             503,
         )
     if not settings.default_user_id or not settings.default_user_id.strip():
-        raise ResumeUploadError("Resume upload identity is not configured.", 503)
+        raise ResumeUploadError(
+            "Resume upload identity is not configured.", 503)
 
     try:
         return UUID(settings.default_user_id.strip())
@@ -84,12 +96,14 @@ def _safe_storage_error_message(exc: Exception, settings: Settings) -> str:
 
 
 def _log_storage_error(operation: str, exc: Exception, settings: Settings) -> None:
-    status_code = getattr(exc, "status", None) or getattr(exc, "status_code", None)
+    status_code = getattr(exc, "status", None) or getattr(
+        exc, "status_code", None)
     error_code = getattr(exc, "code", None)
     if isinstance(status_code, int):
         safe_status = status_code
     elif status_code is not None:
-        safe_status = _safe_storage_error_message(Exception(str(status_code)), settings)
+        safe_status = _safe_storage_error_message(
+            Exception(str(status_code)), settings)
     else:
         safe_status = "unknown"
     safe_code = (
@@ -107,7 +121,8 @@ def _log_storage_error(operation: str, exc: Exception, settings: Settings) -> No
 
 
 def _storage_error_detail(exc: Exception, operation: str) -> str:
-    status_code = getattr(exc, "status", None) or getattr(exc, "status_code", None)
+    status_code = getattr(exc, "status", None) or getattr(
+        exc, "status_code", None)
     message = str(getattr(exc, "message", None) or exc).casefold()
     error_code = str(getattr(exc, "code", "")).casefold()
     details = f"{message} {error_code}"
@@ -146,7 +161,8 @@ def _create_private_bucket(settings: Settings) -> tuple[Client, Any]:
     try:
         bucket_info = client.storage.get_bucket(RESUME_BUCKET)
     except Exception as exc:
-        _log_storage_error(f"bucket verification for {RESUME_BUCKET}", exc, settings)
+        _log_storage_error(
+            f"bucket verification for {RESUME_BUCKET}", exc, settings)
         raise ResumeUploadError(
             _storage_error_detail(exc, "bucket verification"),
             503,
@@ -165,9 +181,11 @@ def _remove_storage_object(bucket: Any, storage_path: str) -> None:
     try:
         removed = bucket.remove([storage_path])
         if not removed:
-            logger.error("Supabase Storage cleanup did not confirm object removal")
+            logger.error(
+                "Supabase Storage cleanup did not confirm object removal")
     except Exception as exc:
-        logger.error("Supabase Storage cleanup failed (%s)", type(exc).__name__)
+        logger.error("Supabase Storage cleanup failed (%s)",
+                     type(exc).__name__)
 
 
 def _upload_storage_object(bucket: Any, storage_path: str, file: BinaryIO) -> None:
@@ -220,7 +238,8 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
         existing_resume = _find_existing_resume(user_id, content_hash)
     except SQLAlchemyError as exc:
         logger.error("Resume duplicate lookup failed (%s)", type(exc).__name__)
-        raise ResumeUploadError("Resume persistence is unavailable.", 503) from exc
+        raise ResumeUploadError(
+            "Resume persistence is unavailable.", 503) from exc
 
     if existing_resume is not None:
         logger.info("Existing resume reused: %s", existing_resume.id)
@@ -229,15 +248,18 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
     try:
         session = SessionLocal(expire_on_commit=False)
     except SQLAlchemyError as exc:
-        logger.error("Resume database session could not be opened (%s)", type(exc).__name__)
-        raise ResumeUploadError("Resume persistence is unavailable.", 503) from exc
+        logger.error(
+            "Resume database session could not be opened (%s)", type(exc).__name__)
+        raise ResumeUploadError(
+            "Resume persistence is unavailable.", 503) from exc
 
     with session:
         try:
             user = session.get(User, user_id)
         except SQLAlchemyError as exc:
             logger.error("Resume owner lookup failed (%s)", type(exc).__name__)
-            raise ResumeUploadError("Resume persistence is unavailable.", 503) from exc
+            raise ResumeUploadError(
+                "Resume persistence is unavailable.", 503) from exc
 
         if user is None:
             raise ResumeUploadError(
@@ -252,9 +274,11 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
         try:
             _upload_storage_object(bucket, storage_path, file)
         except Exception as exc:
-            logger.error("Resume Storage upload failed (%s)", type(exc).__name__)
+            logger.error("Resume Storage upload failed (%s)",
+                         type(exc).__name__)
             _remove_storage_object(bucket, storage_path)
-            raise ResumeUploadError("Resume file could not be stored.", 502) from exc
+            raise ResumeUploadError(
+                "Resume file could not be stored.", 502) from exc
 
         now = datetime.now(timezone.utc)
         resume = Resume(
@@ -288,7 +312,8 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
                 ) from lookup_exc
 
             if existing_resume is not None:
-                logger.info("Existing resume reused after upload conflict: %s", existing_resume.id)
+                logger.info(
+                    "Existing resume reused after upload conflict: %s", existing_resume.id)
                 return existing_resume
 
             logger.error("Resume uniqueness conflict without existing record")
@@ -300,7 +325,8 @@ def persist_uploaded_resume(filename: str, file: BinaryIO) -> Resume:
         except SQLAlchemyError as exc:
             session.rollback()
             _remove_storage_object(bucket, storage_path)
-            logger.error("Resume database persistence failed (%s)", type(exc).__name__)
+            logger.error("Resume database persistence failed (%s)",
+                         type(exc).__name__)
             raise ResumeUploadError(
                 "Resume metadata could not be saved.",
                 500,

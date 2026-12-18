@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr | None = None
+    allow_demo_user_in_production: bool = False
     gemini_api_key: SecretStr | None = None
     app_env: str = "production"
     supabase_url: str | None = None

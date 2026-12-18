@@ -23,7 +23,18 @@ class JobDescriptionError(Exception):
 def _get_user_id() -> UUID:
     settings = get_settings()
 
-    if settings.app_env.casefold() != "development":
+    # if settings.app_env.casefold() != "development":
+    #     raise JobDescriptionError(
+    #         "The temporary default user is available only in development.",
+    #         503,
+    #     )
+    if (
+        settings.app_env.casefold() != "development"
+        and not (
+            settings.app_env.casefold() == "production"
+            and settings.allow_demo_user_in_production
+        )
+    ):
         raise JobDescriptionError(
             "The temporary default user is available only in development.",
             503,
